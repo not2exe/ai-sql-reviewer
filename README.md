@@ -80,6 +80,5 @@ ai-sql-review review-sql "SELECT * FROM users" --format json
 uv sync
 uv run ruff check .
 uv run mypy src
-uv run pytest
 uv build
 ```
