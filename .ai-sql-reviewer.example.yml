@@ -1,0 +1,21 @@
+dialect: postgres
+migrations:
+  command: ./scripts/migrate.sh
+  postgres_version: "17"
+  timeout_seconds: 120
+llm:
+  model: openai/example-model
+  api_key_env: OPENAI_API_KEY
+  api_base: null
+  temperature: 0
+  timeout_seconds: 60
+  max_retries: 2
+review:
+  agents:
+    - performance
+    - architecture
+    - correctness
+  minimum_confidence: 0.65
+  max_findings: 10
+output:
+  format: markdown

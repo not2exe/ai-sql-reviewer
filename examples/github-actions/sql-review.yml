@@ -1,0 +1,29 @@
+name: SQL review
+
+on:
+  pull_request:
+    paths:
+      - "**/*.sql"
+      - "migrations/**"
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+      - name: Install reviewer
+        run: uv tool install ai-sql-reviewer
+      - name: Review changed SQL
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: >-
+          ai-sql-review review-diff
+          --base "${{ github.event.pull_request.base.sha }}"
+          --head "${{ github.event.pull_request.head.sha }}"
+          --format markdown

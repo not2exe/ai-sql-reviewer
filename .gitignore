@@ -1,0 +1,11 @@
+.ai-sql-reviewer.yml
+.env
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.venv/
+__pycache__/
+*.egg-info/
+build/
+dist/
+coverage.xml
