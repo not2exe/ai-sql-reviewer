@@ -19,6 +19,10 @@ dependencies = [
   "typer>=0.16.0",
 ]
 
+[project.urls]
+Repository = "https://github.com/not2exe/ai-sql-reviewer"
+Issues = "https://github.com/not2exe/ai-sql-reviewer/issues"
+
 [project.scripts]
 ai-sql-review = "ai_sql_reviewer.cli:app"
 

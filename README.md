@@ -18,7 +18,7 @@ Python 3.12+, uv, Docker и доступный из shell migration command.
 ## Установка
 
 ```bash
-uv tool install ai-sql-reviewer
+uv tool install ai-sql-reviewer==0.1.0
 ```
 
 ## Конфигурация
@@ -60,10 +60,9 @@ ai-sql-review review-sql "SELECT * FROM users" --format json
 
 ```yaml
 - uses: astral-sh/setup-uv@v6
-- run: uv tool install ai-sql-reviewer
 - env:
     OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-  run: ai-sql-review review-diff --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.sha }}" --format markdown
+  run: uvx --from ai-sql-reviewer==0.1.0 ai-sql-review review-diff --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.sha }}" --format markdown
 ```
 
 Полный пример: `examples/github-actions/sql-review.yml`.
