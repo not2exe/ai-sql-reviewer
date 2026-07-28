@@ -59,7 +59,7 @@ ai-sql-review review-sql "SELECT * FROM users" --format json
 ## GitHub Actions
 
 ```yaml
-- uses: astral-sh/setup-uv@v6
+- uses: astral-sh/setup-uv@v9
 - env:
     OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
   run: uvx --from ai-sql-reviewer==0.1.0 ai-sql-review review-diff --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.sha }}" --format markdown
