@@ -340,7 +340,7 @@ class GitHubPublisher:
                 return items
             page += 1
 
-    def _upsert_summary(self, body: str) -> None:
+    def _remove_summary_comments(self) -> None:
         path = f"/repos/{self._repository}/issues/{self._pull_request}/comments"
         existing = [
             comment
@@ -350,20 +350,34 @@ class GitHubPublisher:
                 (SUMMARY_MARKER, _LEGACY_SUMMARY_MARKER)
             )
         ]
-        if existing:
+        for comment in existing:
             self._request(
-                "PATCH",
-                f"/repos/{self._repository}/issues/comments/{existing[-1]['id']}",
-                {"body": body},
+                "DELETE",
+                f"/repos/{self._repository}/issues/comments/{comment['id']}",
             )
-            return
-        self._request("POST", path, {"body": body})
 
-    def _replace_inline(self, comments: list[InlineComment], head: str) -> None:
-        path = f"/repos/{self._repository}/pulls/{self._pull_request}/comments"
+    def _remove_pending_reviews(self) -> None:
+        path = f"/repos/{self._repository}/pulls/{self._pull_request}/reviews"
+        pending = [
+            review
+            for review in self._list(path)
+            if review.get("user", {}).get("login") == "github-actions[bot]"
+            and review.get("state") == "PENDING"
+            and str(review.get("body", "")).startswith(SUMMARY_MARKER)
+        ]
+        for review in pending:
+            self._request("DELETE", f"{path}/{review['id']}")
+
+    def _replace_inline(
+        self,
+        summary: str,
+        comments: list[InlineComment],
+        head: str,
+    ) -> None:
+        comments_path = f"/repos/{self._repository}/pulls/{self._pull_request}/comments"
         existing = [
             comment
-            for comment in self._list(path)
+            for comment in self._list(comments_path)
             if comment.get("user", {}).get("login") == "github-actions[bot]"
             and str(comment.get("body", "")).startswith(INLINE_MARKER)
         ]
@@ -372,19 +386,42 @@ class GitHubPublisher:
                 "DELETE",
                 f"/repos/{self._repository}/pulls/comments/{existing_comment['id']}",
             )
-        for new_comment in comments:
+        reviews_path = f"/repos/{self._repository}/pulls/{self._pull_request}/reviews"
+        review_payload: dict[str, Any] = {
+            "body": summary,
+            "commit_id": head,
+            "comments": [
+                {
+                    "body": comment.body,
+                    "path": comment.path,
+                    "line": comment.line,
+                    "side": "RIGHT",
+                }
+                for comment in comments
+            ],
+        }
+        if not comments:
+            review_payload["event"] = "COMMENT"
+            self._request("POST", reviews_path, review_payload)
+            return
+        review = self._request("POST", reviews_path, review_payload)
+        if not isinstance(review, dict) or not isinstance(review.get("id"), int):
+            raise GitHubPublishError("GitHub API returned an invalid pending review")
+        review_id = review["id"]
+        try:
             self._request(
                 "POST",
-                path,
-                {
-                    "body": new_comment.body,
-                    "commit_id": head,
-                    "path": new_comment.path,
-                    "line": new_comment.line,
-                    "side": "RIGHT",
-                },
+                f"{reviews_path}/{review_id}/events",
+                {"body": summary, "event": "COMMENT"},
             )
+        except GitHubPublishError:
+            try:
+                self._request("DELETE", f"{reviews_path}/{review_id}")
+            except GitHubPublishError:
+                pass
+            raise
 
     def publish(self, summary: str, comments: list[InlineComment], head: str) -> None:
-        self._upsert_summary(summary)
-        self._replace_inline(comments, head)
+        self._remove_summary_comments()
+        self._remove_pending_reviews()
+        self._replace_inline(summary, comments, head)

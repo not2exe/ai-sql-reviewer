@@ -10,7 +10,7 @@ CLI-инструмент для schema-aware ревью изменённых Pos
 - Запускает независимые performance, architecture и correctness reviews, critic и final reviewer.
 - Валидирует все ответы Pydantic-моделями и показывает безопасные предложения как diff.
 - Поддерживает console, Markdown и JSON; исходные SQL-файлы не изменяет.
-- Публикует краткий GitHub PR summary и findings как inline-комментарии.
+- Публикует краткий GitHub PR summary и все inline findings одним review.
 
 ## Требования
 
@@ -19,7 +19,7 @@ Python 3.12+, uv, Docker и доступный из shell migration command.
 ## Установка
 
 ```bash
-uv tool install ai-sql-reviewer==0.2.0
+uv tool install ai-sql-reviewer==0.2.1
 ```
 
 ## Конфигурация
@@ -65,11 +65,11 @@ ai-sql-review review-sql "SELECT * FROM users" --format json
   continue-on-error: true
   env:
     OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-  run: uvx --from ai-sql-reviewer==0.2.0 ai-sql-review review-diff --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.event.pull_request.head.sha }}" --format json > sql-review.json
+  run: uvx --from ai-sql-reviewer==0.2.1 ai-sql-review review-diff --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.event.pull_request.head.sha }}" --format json > sql-review.json
 - if: always()
   env:
     GITHUB_TOKEN: ${{ github.token }}
-  run: uvx --from ai-sql-reviewer==0.2.0 ai-sql-review publish-github sql-review.json --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.event.pull_request.head.sha }}" --repository "${{ github.repository }}" --pull-request "${{ github.event.pull_request.number }}"
+  run: uvx --from ai-sql-reviewer==0.2.1 ai-sql-review publish-github sql-review.json --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.event.pull_request.head.sha }}" --repository "${{ github.repository }}" --pull-request "${{ github.event.pull_request.number }}"
 ```
 
 Полный пример: `examples/github-actions/sql-review.yml`.
