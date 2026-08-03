@@ -32,6 +32,30 @@ class ModelClient(Protocol):
 Completion = Callable[[ModelRequest, type[BaseModel]], Awaitable[str]]
 
 
+def strict_json_schema(response_model: type[BaseModel]) -> dict[str, Any]:
+    schema = response_model.model_json_schema()
+
+    def normalize(value: Any) -> None:
+        if isinstance(value, list):
+            for item in value:
+                normalize(item)
+            return
+        if not isinstance(value, dict):
+            return
+        for item in value.values():
+            normalize(item)
+        properties = value.get("properties")
+        if isinstance(properties, dict):
+            value["required"] = list(properties)
+        if value.get("type") == "object":
+            value.setdefault("additionalProperties", False)
+        if value.get("default") is None:
+            value.pop("default", None)
+
+    normalize(schema)
+    return schema
+
+
 def extract_json(text: str) -> Any:
     stripped = text.strip()
     fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", stripped, re.DOTALL | re.IGNORECASE)
@@ -85,7 +109,7 @@ class LiteLLMModelClient:
                 "json_schema": {
                     "name": response_model.__name__,
                     "strict": True,
-                    "schema": response_model.model_json_schema(),
+                    "schema": strict_json_schema(response_model),
                 },
             },
         )
@@ -96,7 +120,7 @@ class LiteLLMModelClient:
 
     async def generate(self, request: ModelRequest, response_model: type[T]) -> T:
         last_error: Exception | None = None
-        schema = json.dumps(response_model.model_json_schema(), ensure_ascii=False)
+        schema = json.dumps(strict_json_schema(response_model), ensure_ascii=False)
         base_request = ModelRequest(
             system_prompt=f"{request.system_prompt}\nResponse JSON Schema:\n{schema}",
             user_prompt=request.user_prompt,
