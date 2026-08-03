@@ -10,6 +10,7 @@ from typing import Any, Protocol, TypeVar
 from pydantic import BaseModel
 
 from ai_sql_reviewer.config import LLMConfig
+from ai_sql_reviewer.security.redaction import SecretRedactor
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -55,14 +56,20 @@ class LiteLLMModelClient:
     def __init__(self, config: LLMConfig, completion: Completion | None = None) -> None:
         self._config = config
         self._api_key = config.api_key()
+        self._redactor = SecretRedactor([self._api_key])
         self._completion = completion or self._litellm_completion
+
+    def _error_detail(self, error: Exception) -> str:
+        message = self._redactor.redact(str(error)).strip()
+        return f"{type(error).__name__}: {message}" if message else type(error).__name__
 
     async def _litellm_completion(
         self, request: ModelRequest, response_model: type[BaseModel]
     ) -> str:
-        from litellm import acompletion
+        import litellm
 
-        response = await acompletion(
+        litellm.suppress_debug_info = True
+        response = await litellm.acompletion(
             model=self._config.model,
             messages=[
                 {"role": "system", "content": request.system_prompt},
@@ -98,20 +105,29 @@ class LiteLLMModelClient:
         for attempt in range(self._config.max_retries + 1):
             try:
                 text = await self._completion(current, response_model)
-                return response_model.model_validate(extract_json(text))
-            except Exception as exc:
+            except ModelClientError as exc:
                 last_error = exc
-                if attempt < self._config.max_retries:
-                    current = ModelRequest(
-                        system_prompt=base_request.system_prompt,
-                        user_prompt=(
-                            f"{base_request.user_prompt}\n\nThe previous response was invalid. "
-                            "Return only one JSON value matching the supplied schema."
-                        ),
-                    )
+            except Exception as exc:
+                raise ModelClientError(
+                    f"Model request failed: {self._error_detail(exc)}"
+                ) from exc
+            else:
+                try:
+                    return response_model.model_validate(extract_json(text))
+                except Exception as exc:
+                    last_error = exc
+            if attempt < self._config.max_retries:
+                current = ModelRequest(
+                    system_prompt=base_request.system_prompt,
+                    user_prompt=(
+                        f"{base_request.user_prompt}\n\nThe previous response was invalid. "
+                        "Return only one JSON value matching the supplied schema."
+                    ),
+                )
+        detail = self._error_detail(last_error) if last_error is not None else "unknown error"
         raise ModelClientError(
             f"Model did not return a valid {response_model.__name__} response after "
-            f"{self._config.max_retries + 1} attempts"
+            f"{self._config.max_retries + 1} attempts. Last error: {detail}"
         ) from last_error
 
 
