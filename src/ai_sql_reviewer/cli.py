@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, cast
@@ -13,6 +14,14 @@ from ai_sql_reviewer.domain.models import InvalidSQL, ReviewReport, ReviewResult
 from ai_sql_reviewer.git.repository import GitCLIRepository, GitError
 from ai_sql_reviewer.llm.client import LiteLLMModelClient, ModelClientError
 from ai_sql_reviewer.orchestration.pipeline import ReviewPipeline
+from ai_sql_reviewer.output.github import (
+    GitHubPublisher,
+    GitHubPublishError,
+    build_inline_comments,
+    load_review_output,
+    render_github_failure,
+    render_github_summary,
+)
 from ai_sql_reviewer.output.renderers import render_console, render_json, render_markdown
 from ai_sql_reviewer.schema.context import select_schema_context
 from ai_sql_reviewer.schema.provider import MigrationSchemaProvider, SchemaProviderError
@@ -159,6 +168,44 @@ def review_diff(
         typer.echo("No changed SQL statements found")
         return
     _execute(parsed, parser_config, output_format, debug)
+
+
+@app.command("publish-github")
+def publish_github_review(
+    report_path: Annotated[Path, typer.Argument(dir_okay=False)],
+    base: Annotated[str, typer.Option("--base")],
+    head: Annotated[str, typer.Option("--head")],
+    repository: Annotated[str, typer.Option("--repository")],
+    pull_request: Annotated[int, typer.Option("--pull-request", min=1)],
+    run_url: Annotated[str | None, typer.Option("--run-url")] = None,
+    token_env: Annotated[str, typer.Option("--token-env")] = "GITHUB_TOKEN",
+    api_url: Annotated[str, typer.Option("--api-url")] = "https://api.github.com",
+    max_comments: Annotated[int, typer.Option("--max-comments", min=1, max=100)] = 50,
+) -> None:
+    token = os.environ.get(token_env)
+    if not token:
+        typer.echo(f"Error: Required GitHub token variable {token_env!r} is not set", err=True)
+        raise typer.Exit(1)
+    publisher = GitHubPublisher(repository, pull_request, token, api_url)
+    try:
+        report = load_review_output(report_path)
+    except (OSError, ValueError):
+        try:
+            publisher.publish(render_github_failure(run_url), [], head)
+        except GitHubPublishError as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            raise typer.Exit(1) from exc
+        typer.echo("Published GitHub review failure summary")
+        return
+    try:
+        changed_files = asyncio.run(GitCLIRepository().changed_sql_files(base, head))
+        comments, skipped = build_inline_comments(report, changed_files, max_comments)
+        summary = render_github_summary(report, len(comments), skipped, run_url)
+        publisher.publish(summary, comments, head)
+    except (GitError, GitHubPublishError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"Published GitHub summary and {len(comments)} inline comment(s)")
 
 
 if __name__ == "__main__":
